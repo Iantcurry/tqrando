@@ -46,7 +46,7 @@ class _MainviewState extends State<Mainview> {
   }
 
   void randomizerSetup() {
-    try {
+    //try {
       rc = randomizeAll(
         availableQuests,
         blacklist,
@@ -67,7 +67,7 @@ class _MainviewState extends State<Mainview> {
           }
         },
       );
-    } catch (error) {
+    /*} catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -86,7 +86,7 @@ class _MainviewState extends State<Mainview> {
         });
       }
       return;
-    }
+    }*/
     rc.marketplace.sort((a, b) => a.name.compareTo(b.name));
 
     heroTitles = List<String>.generate(rc.heroes.length, (index) {
@@ -390,7 +390,7 @@ class _MainviewState extends State<Mainview> {
                               (element) => Card(
                                 child: ListTile(
                                   title: Text(
-                                    '${element.name} - Level ${intToRoman(element.level as int)}',
+                                    '${element.name} - Level ${intToRoman(element.level as int)}\n${element.keywords}',
                                   ),
                                   tileColor: Colors.black,
                                   textColor: Colors.white,

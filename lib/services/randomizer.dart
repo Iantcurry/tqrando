@@ -71,25 +71,63 @@ bool hasEnoughCards(
 void collectCardMetadata(
   Iterable<TQCard> cards,
   List<String> keywords,
-  List<String> meta,
 ) {
   for (final card in cards) {
     keywords.addAll(card.keywords);
-    meta.addAll(card.meta);
+    keywords.addAll(card.meta);
   }
 }
 
-bool checkComboLogic(Iterable<TQCard> cards, List<String> keywords, List<String> meta, int globalcount){
-  int counter = 0;
-  int difficulty = globalcount >= 15000 ? 1 : globalcount > 10000 ? 2 : 3;
+void collectCardCombodata(
+  Iterable<TQCard> cards,
+  List<String> combo,
+) {
+  for (final card in cards) {
+    combo.addAll(card.combo);
+  }
 
-  for (TQCard c in cards){
+  final uniqueCombo = combo.toSet().toList();
+  combo
+    ..clear()
+    ..addAll(uniqueCombo);
+}
 
-    for (String s in c.combo){
-      counter += (keywords.where((e) => e == s).length);
-      counter += (meta.where((e) => e == s).length);
+void removeGoodCards(List<TQCard> cardstoremove, List<String> combo)
+{
+  List<TQCard> newlist = [];
+  newlist.addAll(cardstoremove);
+
+  for (TQCard c in cardstoremove)
+  {
+    bool removecard = false;
+    for (String s in c.keywords)
+    {
+      if (combo.contains(s)) {
+        combo.remove(s);
+        removecard = true;
+      }
     }
-    if (counter < difficulty){
+    if (removecard) newlist.remove(c);
+  }
+
+  cardstoremove.clear();
+  cardstoremove.addAll(newlist);
+}
+
+bool hasKeywords(List<String> combos, List<String> keywords)
+{
+  final counts1 = <String, int>{};
+  for (final value in combos) {
+    counts1[value] = (counts1[value] ?? 0) + 1;
+  }
+
+  final counts2 = <String, int>{};
+  for (final value in keywords) {
+    counts2[value] = (counts2[value] ?? 0) + 1;
+  }
+
+  for (final entry in counts1.entries) {
+    if ((counts2[entry.key] ?? 0) < entry.value) {
       return false;
     }
   }
@@ -97,20 +135,177 @@ bool checkComboLogic(Iterable<TQCard> cards, List<String> keywords, List<String>
   return true;
 }
 
-bool checkLogic(RandomCompilation tocheck, int globalcount)
+List<TQCard> createCardList(List<Quest> quests, RandomCompilation rc, String keyword)
 {
-    List<String> keywords = [];
-    List<String> meta = [];
+  List<TQCard> cardswithkeyword = [];
 
-    collectCardMetadata(tocheck.heroes, keywords, meta);
-    collectCardMetadata(tocheck.marketplace, keywords, meta);
-    collectCardMetadata(tocheck.monsters, keywords, meta);
+  for (Quest q in quests){
+    for (TQCard m in q.marketplace){
+      if (m.keywords.contains(keyword)) if (!rc.marketplace.contains(m)) cardswithkeyword.add(m);
+      if (m.meta.contains(keyword))  if (!rc.marketplace.contains(m)) cardswithkeyword.add(m);
+    }
+    for (TQCard mo in q.monsters){
+      if (mo.keywords.contains(keyword))  if (!rc.monsters.contains(mo)) cardswithkeyword.add(mo);
+      if (mo.meta.contains(keyword))  if (!rc.monsters.contains(mo)) cardswithkeyword.add(mo);
+    }
+  }
 
-    keywords.addAll(tocheck.guardians.keywords);
-    meta.addAll(tocheck.guardians.meta);
+  return cardswithkeyword;
+}
 
-    return checkComboLogic(tocheck.heroes, keywords, meta, globalcount);
-    
+int getMonsterLevel(List<Quest> quests, String name)
+{
+  for (Quest q in quests)
+  {
+    for (TQMonster m in q.monsters)
+    {
+      if (m.name == name) return m.level ?? 0;
+    }
+  }
+
+  return 0;
+}
+
+bool checkComboLogic(List<Quest> quests, 
+                     RandomCompilation rc, 
+                     List<TQCard> cardstoremove, 
+                     List<String> combos){
+
+  List<String> keywords = [];
+
+  collectCardMetadata(rc.heroes, keywords);
+  collectCardMetadata(rc.marketplace, keywords);
+  collectCardMetadata(rc.monsters, keywords);
+  keywords.addAll(rc.guardians.keywords);
+  keywords.addAll(rc.guardians.meta);
+
+  if(hasKeywords(combos, keywords) || combos.isEmpty || cardstoremove.isEmpty) {
+    print('Combo empty: ${combos.isEmpty}');
+    print('cardstoremove empty: ${cardstoremove.isEmpty}');
+    print('Logic good: ${hasKeywords(combos,keywords)}');
+    return true;
+  }
+
+  //Pick a combo to hunt
+  combos.shuffle();
+  String chosencombo = combos.first;
+
+  //find all the cards with that keyword from the available quests (market/monster only)
+  List<TQCard> cardswithkeyword = createCardList(quests, rc, chosencombo);
+
+  //  If unable to find a card with that combo, remove combo from list, and pass to recursion
+  if (cardswithkeyword.isEmpty)
+  {
+    print('=> first no card check - $chosencombo');
+    combos.removeWhere((e) => e == chosencombo);
+  }
+  else
+  {
+    bool cardpicked = false;
+    TQCard newcard = TQCard(name: 'empty');
+    TQCard oldcard = TQCard(name: 'empty');
+    String type = 'Monster';
+
+    while (!cardpicked) {
+      if (cardswithkeyword.isEmpty) {
+        combos.remove(chosencombo);
+        print('$chosencombo - No Card');
+        return checkComboLogic(quests, rc, cardstoremove, combos);
+      }
+
+      //Pick a card from that list
+      cardswithkeyword.shuffle();
+      newcard = cardswithkeyword.first;
+      List<TQCard> cardstopick = [];
+      type = 'Monster';
+
+      for (final keyword in ['Weapon', 'Spell', 'Item', 'Ally']) {
+        if (newcard.keywords.contains(keyword)) {
+          type = keyword;
+          break;
+        }
+      }
+      print(chosencombo);
+      print(type);
+      print(newcard.name);
+      //Swap that card with one in the cardstoremove if possible
+      if (type == 'Weapon')
+      {
+        cardstopick = cardstoremove.where((e) => e.keywords.contains('Weapon')).toList();
+      }
+      if (type == 'Item')
+      {
+        cardstopick = cardstoremove.where((e) => e.keywords.contains('Item')).toList();
+      }
+      if (type == 'Spell')
+      {
+        cardstopick = cardstoremove.where((e) => e.keywords.contains('Spell')).toList();
+      }
+      if (type == 'Ally')
+      {
+        cardstopick = cardstoremove.where((e) => e.keywords.contains('Ally')).toList();
+      }
+      if (type == 'Monster')
+      {
+        for (TQCard c in cardstoremove)
+        {
+          if (getMonsterLevel(quests, c.name) == getMonsterLevel(quests, newcard.name)) cardstopick.add(c);
+        }
+      }
+      print(cardstopick.map((e) => e.name).toList());
+      if (cardstopick.isEmpty) {
+        cardswithkeyword.removeAt(0);
+        continue;
+      }
+      cardpicked = true;
+      cardstopick.shuffle();
+      oldcard = cardstopick.first;
+    }
+    //Swap that card with the same name from rc
+    for (int i = 0; i < rc.marketplace.length; i++)
+    {
+      if (rc.marketplace[i].name == oldcard.name) {
+        rc.marketplace[i] = newcard;
+      }
+    }
+    for (int i = 0; i < rc.monsters.length; i++){
+      if (rc.monsters[i].name == oldcard.name){
+        TQMonster monster = TQMonster(newcard);
+        monster.level = getMonsterLevel(quests, monster.name);
+        rc.monsters[i] = monster;
+      }
+    }
+    //remove card from cards to remove and combo from combos
+    combos.remove(chosencombo);
+    cardstoremove.remove(oldcard);
+  }
+  //recall checkComboLogic
+  return checkComboLogic(quests, rc, cardstoremove, combos);
+}
+
+bool checkLogic(List<Quest> quests, RandomCompilation tocheck, int globalcount)
+{
+  List<String> combo = [];
+  List<TQCard> cardstoremove = [];
+
+  collectCardCombodata(tocheck.heroes, combo);
+
+  final expandedCombo = <String>[];
+  for (final item in combo) {
+    expandedCombo.add(item);
+    expandedCombo.add(item);
+    expandedCombo.add(item);
+  }
+  combo
+    ..clear()
+    ..addAll(expandedCombo);
+
+  cardstoremove.addAll(tocheck.marketplace);
+  cardstoremove.addAll(tocheck.monsters);
+
+  removeGoodCards(cardstoremove, combo);
+
+  return checkComboLogic(quests, tocheck, cardstoremove, combo);
 
 }
 
@@ -137,7 +332,7 @@ RandomCompilation randomizeAll(
     rc.guardians = randomizeGuardians(quests, blacklist);
     rc.monsters = randomizeMonsters(quests, blacklist);
     rc.rooms = randomizeRooms(quests, blacklist);
-    logicgood = checkLogic(rc, counter);
+    logicgood = checkLogic(quests, rc, counter);
     counter++;
   }
 
